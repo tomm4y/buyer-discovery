@@ -1,23 +1,38 @@
 from playwright.async_api import Page, async_playwright, TimeoutError as PlaywrightTimeoutError
 import json, os, re
-from clean_reviews import clean_reviews
+from typing import Callable
 import asyncio
 
-AUTH_STATE_PATH = "google_auth/auth_state.json"
+# absolute path so it works no matter which folder the script is started from
+AUTH_STATE_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "google_auth", "auth_state.json")
+
+# on_event(kind, place_id, message, data)
+#   kind: "log" | "business_start" | "business_done" | "business_error"
+#   the dashboard uses these to show live progress; without a callback they're printed
+EventCallback = Callable[[str, str | None, str, dict], None]
 
 class Scraper:
-    def __init__(self, headless=True):
+    def __init__(self, headless=True, on_event: EventCallback | None = None):
         self.headless = headless
         self._playwright = None
         self.browser = None
+        self.on_event = on_event
+
+    def _emit(self, kind: str, place_id: str | None, message: str, data: dict | None = None):
+        if self.on_event:
+            self.on_event(kind, place_id, message, data or {})
+        else:
+            print(message)
 
     async def start(self):
         self._playwright = await async_playwright().start()
         self.browser = await self._playwright.chromium.launch(headless=self.headless, channel="chrome")
 
     async def close(self):
-        await self.browser.close()
-        await self._playwright.stop()
+        if self.browser:
+            await self.browser.close()
+        if self._playwright:
+            await self._playwright.stop()
 
     async def _new_page(self) -> Page:
         context_kwargs = {
@@ -53,7 +68,7 @@ class Scraper:
             url = f"https://www.google.com/maps/place/?q=place_id:{place_id}"
             await page.goto(url)
             await page.wait_for_timeout(1000)
-            print(f"[{place_id}] Went to url")
+            self._emit("log", place_id, f"[{place_id}] Went to url")
 
             # reload page to fix reviews tab not showing up sometimes
             await page.reload()
@@ -78,13 +93,16 @@ class Scraper:
             try:
                 await page.wait_for_selector("div.jftiEf", timeout=15000)
             except PlaywrightTimeoutError:
-                print(f"[{place_id}] no review cards rendered after sorting")
+                self._emit("business_done", place_id, f"[{place_id}] no review cards rendered after sorting",
+                           {"processed": 0, "kept": 0, "skipped": 0, "stop_reason": "no review cards rendered"})
                 return []
             await page.wait_for_timeout(1000)
 
             extracted_reviews = []
             processed_count = 0
+            skipped_count = 0
             stop_scraping = False
+            stop_reason = "no more reviews to load"
 
             scroll_js = """
                 const card = document.querySelector('div.jftiEf');
@@ -124,13 +142,15 @@ class Scraper:
                 match = re.search(r"(\d+)\s*star", aria_label)
 
                 if not match:
-                    print(f"[{place_id}] card {card_index}: could not parse rating from '{aria_label}', skipping")
+                    self._emit("log", place_id, f"[{place_id}] card {card_index}: could not parse rating from '{aria_label}', skipping")
+                    skipped_count += 1
                     continue
                 rating = int(match.group(1))
 
                 if rating >= 4:
-                    print(f"[{place_id}] card {card_index}: rating = {rating}, stopping (sorted by lowest rating)")
+                    self._emit("log", place_id, f"[{place_id}] card {card_index}: rating = {rating}, stopping (sorted by lowest rating)")
                     stop_scraping = True
+                    stop_reason = "reached 4-star reviews"
                     break
 
                 # expand truncated text if a more button is present
@@ -156,22 +176,34 @@ class Scraper:
                 status = "kept"
                 if len(review_text) < min_text_len:
                     status = "skip text too short"
+                    skipped_count += 1
                 else:
-                    extracted_reviews.append({"place_id": place_id, "text": review_text})
+                    extracted_reviews.append({"place_id": place_id, "text": review_text, "rating": rating})
 
-                print(f"[{place_id}] card {card_index}: rating = {rating}, chars={len(review_text)} -> {status}")
+                self._emit("log", place_id, f"[{place_id}] card {card_index}: rating = {rating}, chars={len(review_text)} -> {status}",
+                           {"processed": processed_count, "kept": len(extracted_reviews), "skipped": skipped_count})
 
-            print(f"[{place_id}] Processed {processed_count} reviews, kept {len(extracted_reviews)}")
+            self._emit("business_done", place_id, f"[{place_id}] Processed {processed_count} reviews, kept {len(extracted_reviews)}",
+                       {"processed": processed_count, "kept": len(extracted_reviews), "skipped": skipped_count, "stop_reason": stop_reason})
             return extracted_reviews
         finally:
             await page.context.close()
 
-    async def scrape_many(self, place_ids: list[str], max_concurrent: int = 5) -> list[dict]:
+    async def scrape_many(self, place_ids: list[str], max_concurrent: int = 5, min_text_len: int = 20) -> list[dict]:
         semaphore = asyncio.Semaphore(max_concurrent)
 
         async def scrape_with_limit(place_id: str) -> list[dict]:
             async with semaphore:
-                return await self.scrape_lowest_reviews(place_id)
+                self._emit("business_start", place_id, f"[{place_id}] started scraping")
+                try:
+                    return await self.scrape_lowest_reviews(place_id, min_text_len=min_text_len)
+                except asyncio.CancelledError:
+                    raise
+                except Exception as e:
+                    # one business failing (page layout changed, timeout...) shouldn't kill the whole batch
+                    self._emit("business_error", place_id, f"[{place_id}] failed: {type(e).__name__}: {e}",
+                               {"error": f"{type(e).__name__}: {e}"})
+                    return []
 
         results = await asyncio.gather(*(scrape_with_limit(pid) for pid in place_ids))
         return [review for batch in results for review in batch]

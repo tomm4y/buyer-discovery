@@ -1,6 +1,8 @@
+import os
 from playwright.sync_api import sync_playwright
 
-AUTH_STATE_PATH = "auth_state.json"
+# always next to this file (google_auth/auth_state.json), where scraper.py looks for it
+AUTH_STATE_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "auth_state.json")
 
 if __name__ == "__main__":
     with sync_playwright() as p:

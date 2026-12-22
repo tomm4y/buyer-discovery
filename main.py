@@ -32,7 +32,7 @@ async def main():
                 business["rating"],
                 business["review_count"]
             )
-    # initialize scraper and asynchornously scraping all businesses
+    # initialize scraper and asynchronously scraping all businesses
     scraper = Scraper(headless=True)
     await scraper.start()
     all_reviews = await scraper.scrape_many([b["place_id"] for b in top_businesses])

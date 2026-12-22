@@ -1,13 +1,11 @@
 import os
+from typing import Callable
 from dotenv import load_dotenv
 import googlemaps
 import math
 import time
 
 load_dotenv()
-
-maps_key = os.getenv("GOOGLE_API_KEY")
-gmaps = googlemaps.Client(key=maps_key)
 
 # https://developers.google.com/maps/documentation/places/web-service/supported_types
 ALLOWED_BUSINESS_TYPES = [
@@ -23,25 +21,51 @@ ALLOWED_BUSINESS_TYPES = [
     "restaurant",
 ]
 
-def discover(zipcode: str, business_type: str) -> list[dict]:
+_gmaps = None
+
+# created on first use so importing this file never needs the API key
+def _client() -> googlemaps.Client:
+    global _gmaps
+    if _gmaps is None:
+        _gmaps = googlemaps.Client(key=os.getenv("GOOGLE_API_KEY"))
+    return _gmaps
+
+# optional progress callback: emit("message") -> the dashboard shows it, the terminal prints it
+def _log(emit: Callable[[str], None] | None, message: str) -> None:
+    if emit:
+        emit(message)
+    else:
+        print(message)
+
+def discover(
+    zipcode: str,
+    business_type: str,
+    radius: int = 10000,
+    emit: Callable[[str], None] | None = None,
+) -> list[dict]:
     if business_type not in ALLOWED_BUSINESS_TYPES:
         raise ValueError(
             f"'{business_type}' is not a supported business type. "
             f"Choose one of these: {ALLOWED_BUSINESS_TYPES}"
         )
+    gmaps = _client()
 
     # using geocode to translate zip code to lat and lng
     geocode_result = gmaps.geocode(zipcode)
+    if not geocode_result:
+        raise ValueError(f"Google could not find a location for zip code '{zipcode}'")
     lat_lng = geocode_result[0]["geometry"]["location"]
     # Returns: {'lat': some number, 'lng': some number}
+    _log(emit, f"Zip {zipcode} -> lat {lat_lng['lat']:.4f}, lng {lat_lng['lng']:.4f}")
 
     results = gmaps.places_nearby(
         location=lat_lng,
-        radius=10000,
+        radius=radius,
         type=business_type
     )
 
     businesses = []
+    page = 1
     # Only keep operational businesses
     while True:
         for place in results.get("results", []):
@@ -56,6 +80,7 @@ def discover(zipcode: str, business_type: str) -> list[dict]:
                 "review_count": place.get("user_ratings_total", 0),
                 "types": place.get("types", []),
             })
+        _log(emit, f"Page {page}: {len(businesses)} operational businesses so far")
         # Check if a next page exists
         next_page_token = results.get("next_page_token")
 
@@ -66,27 +91,28 @@ def discover(zipcode: str, business_type: str) -> list[dict]:
 
         # Fetch the next 20 results using the token
         results = gmaps.places_nearby(page_token=next_page_token)
+        page += 1
 
-    print(f"{len(businesses)} businesses found")
+    _log(emit, f"{len(businesses)} businesses found")
     return businesses
 
-# weighted scoring model using logarithmic review scaling to dynamically rank and extract the top 25% highest-quality business leads.
-# returns list of dictionary of top 25% of businesses 
-def filter_top_25(businesses: list[dict]) -> list[dict]:
+# weighted scoring model using logarithmic review scaling
+def score_business(biz: dict) -> float:
+    rating = biz.get('rating', 0) or 0
+    reviews = biz.get('review_count', 0) or 0
 
-    def scoring(biz: dict):
-        rating = biz.get('rating', 0)
-        reviews = biz.get('review_count', 0)
+    review_weight = math.log10(reviews + 1)
 
-        review_weight = math.log10(reviews + 1)
+    if rating >= 3.5:
+        return rating * (1 + review_weight)
+    else:
+        return rating / (1 + review_weight)
 
-        if rating >= 3.5:
-            return rating * (1 + review_weight)
-        else:
-            return rating / (1 + review_weight)
-         
-    sorted_businesses = sorted(businesses, key=scoring, reverse=True)
+# dynamically rank and extract the top N% highest-quality business leads (default 25%).
+# returns list of dictionary of top businesses
+def filter_top_25(businesses: list[dict], top_percent: float = 25) -> list[dict]:
+    sorted_businesses = sorted(businesses, key=score_business, reverse=True)
 
-    cutoff_count = math.ceil(len(sorted_businesses) * 0.25)
-    print('finished filtering for top 25')
+    cutoff_count = math.ceil(len(sorted_businesses) * top_percent / 100)
+    print(f'finished filtering for top {top_percent:g}%')
     return sorted_businesses[:cutoff_count]

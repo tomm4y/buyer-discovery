@@ -1,0 +1,10 @@
+database:
+docker compose up -d --wait db
+venv/bin/alembic upgrade head
+
+stop:
+docker compose stop db
+
+frontend:
+cd web
+npm run dev

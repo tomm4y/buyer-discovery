@@ -1,0 +1,172 @@
+@import "tailwindcss";
+
+/* Placeholder look for the internal dashboard. The real design gets applied later;
+   pages only use these few tokens, so swapping them restyles everything. */
+:root {
+  --background: #f9f9f9;
+  --surface: #ffffff;
+  --foreground: #191919;
+  --muted: #666666;
+  --border: #e2e2e2;
+  --accent: #257de0;
+
+  /* chart tokens (validated default palette from the dataviz guide) */
+  --chart-surface: #ffffff;
+  --chart-grid: #e7e7e7;
+  --chart-axis: #c2c2c2;
+  --chart-ink: #191919;
+  --chart-ink-2: #666666;
+  --chart-muted-mark: #d4d4d4;
+  --series-1: #257de0;
+  --series-2: #f47230;
+  --series-3: #00b894;
+  --seq-100: #cce3fd;
+  --seq-250: #84b9f3;
+  --seq-400: #338ced;
+  --seq-550: #1b64be;
+  --seq-700: #0e3d7e;
+  /* text on the darkest heatmap cells */
+  --heat-ink-strong: #ffffff;
+
+  --status-good: #0aac23;
+  --status-warning: #fbb315;
+  --status-serious: #f18a59;
+  --status-critical: #dc3c3d;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --background: #0b0b0b;
+    --surface: #191919;
+    --foreground: #efefef;
+    --muted: #9c9c9c;
+    --border: #303030;
+    --accent: #338ced;
+
+    --chart-surface: #191919;
+    --chart-grid: #303030;
+    --chart-axis: #474747;
+    --chart-ink: #efefef;
+    --chart-ink-2: #9c9c9c;
+    --chart-muted-mark: #3a3a3a;
+    --series-1: #338ced;
+    --series-2: #e76624;
+    --series-3: #00a888;
+    --seq-100: #0e3d7e;
+    --seq-250: #1757ac;
+    --seq-400: #2370cd;
+    --seq-550: #519ced;
+    --seq-700: #9dc8f7;
+    --heat-ink-strong: #0b0b0b;
+  }
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-surface: var(--surface);
+  --color-foreground: var(--foreground);
+  --color-muted: var(--muted);
+  --color-border: var(--border);
+  --color-accent: var(--accent);
+  --font-sans: system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-mono: var(--font-geist-mono);
+}
+
+body {
+  background: var(--background);
+  color: var(--foreground);
+  font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+
+/* small shared building blocks */
+.card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 16px;
+}
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  border-radius: 6px;
+  padding: 5px 11px;
+  font-size: 13px;
+  line-height: 1.4;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.btn:hover:not(:disabled) {
+  border-color: var(--muted);
+}
+.btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.btn-primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+}
+.btn-primary:hover:not(:disabled) {
+  filter: brightness(1.08);
+  border-color: var(--accent);
+}
+.btn-danger {
+  color: var(--status-critical);
+}
+.btn-danger:hover:not(:disabled) {
+  border-color: var(--status-critical);
+}
+
+.input {
+  border: 1px solid var(--border);
+  background: var(--surface);
+  border-radius: 6px;
+  padding: 5px 8px;
+  font-size: 14px;
+}
+
+.table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+.table th {
+  text-align: left;
+  font-weight: 500;
+  color: var(--muted);
+  border-bottom: 1px solid var(--border);
+  padding: 6px 8px;
+  white-space: nowrap;
+}
+.table td {
+  border-bottom: 1px solid var(--border);
+  padding: 6px 8px;
+  vertical-align: top;
+}
+.table .num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.label {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+@keyframes pulse-ring {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.35;
+  }
+}
+.animate-running {
+  animation: pulse-ring 1.2s ease-in-out infinite;
+}

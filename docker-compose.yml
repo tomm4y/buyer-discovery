@@ -1,0 +1,21 @@
+# Local Postgres for the dashboard. ./dev.sh starts it; data survives restarts in the "pgdata" volume.
+# Connect with any SQL client: host localhost, port 5432, user/password buyer, database buyer_discovery
+services:
+  db:
+    image: postgres:17
+    environment:
+      POSTGRES_USER: buyer
+      POSTGRES_PASSWORD: buyer
+      POSTGRES_DB: buyer_discovery
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U buyer -d buyer_discovery"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+volumes:
+  pgdata:
